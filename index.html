@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ThermoSense · Monitor de Temperatura</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:        #060b14;
+    --surface:   #0d1826;
+    --border:    #1a3050;
+    --accent:    #00d4ff;
+    --accent2:   #00ff9d;
+    --accent3:   #ff6b35;
+    --text:      #c8e0f4;
+    --muted:     #4a6a8a;
+    --alarm-bg:  #1a0000;
+    --alarm:     #ff2244;
+    --grid:      rgba(0,212,255,0.04);
+    --glow:      0 0 20px rgba(0,212,255,0.3);
+    --card-glow: 0 0 40px rgba(0,212,255,0.08);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Rajdhani', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+    transition: none;
+    position: relative;
+  }
+
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background: radial-gradient(ellipse 80% 60% at 50% 0%, rgba(0,212,255,0.06) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  body.alarma {
+    background: var(--alarm-bg);
+    animation: alarmFlash 0.8s ease-in-out infinite alternate;
+  }
+  body.alarma::after {
+    background: radial-gradient(ellipse 80% 60% at 50% 0%, rgba(255,34,68,0.15) 0%, transparent 70%);
+  }
+  @keyframes alarmFlash {
+    from { background-color: #1a0000; }
+    to   { background-color: #300005; }
+  }
+
+  .container {
+    position: relative; z-index: 1;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 24px 20px 40px;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 32px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .logo { display: flex; align-items: center; gap: 14px; }
+  .logo-icon {
+    width: 44px; height: 44px;
+    background: linear-gradient(135deg, var(--accent), #0066cc);
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px;
+    box-shadow: 0 0 18px rgba(0,212,255,0.4);
+  }
+  .logo-text h1 {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.35rem;
+    font-weight: 900;
+    letter-spacing: 2px;
+    color: #fff;
+    line-height: 1;
+  }
+  .logo-text p {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--accent);
+    letter-spacing: 3px;
+    margin-top: 3px;
+  }
+  .header-right { display: flex; align-items: center; gap: 12px; }
+  .status-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: var(--muted);
+    box-shadow: none;
+    transition: all 0.3s;
+  }
+  .status-dot.connected {
+    background: var(--accent2);
+    box-shadow: 0 0 10px var(--accent2);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%,100% { opacity:1; transform:scale(1); }
+    50%      { opacity:.6; transform:scale(1.3); }
+  }
+  .status-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+  .status-label.connected { color: var(--accent2); }
+
+  /* ── BUTTONS ── */
+  .btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 9px 18px;
+    border-radius: 8px;
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    cursor: pointer;
+    border: none;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+  .btn-primary { background: linear-gradient(135deg, var(--accent), #0077bb); color: #fff; box-shadow: 0 0 16px rgba(0,212,255,0.3); }
+  .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 0 28px rgba(0,212,255,0.5); }
+  .btn-primary:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+  .btn-danger { background: linear-gradient(135deg, #aa1122, #660011); color: #fff; box-shadow: 0 0 16px rgba(255,34,68,0.2); }
+  .btn-danger:hover { transform: translateY(-2px); box-shadow: 0 0 28px rgba(255,34,68,0.4); }
+  .btn-success { background: linear-gradient(135deg, #007a44, #00b36b); color: #fff; box-shadow: 0 0 16px rgba(0,255,157,0.2); }
+  .btn-success:hover { transform: translateY(-2px); box-shadow: 0 0 28px rgba(0,255,157,0.35); }
+  .btn-success:disabled { opacity:.4; cursor: not-allowed; transform:none; }
+
+  /* ── ALERT BANNER ── */
+  #alarmBanner {
+    display: none;
+    align-items: center; gap: 12px;
+    background: rgba(255,34,68,0.15);
+    border: 1px solid var(--alarm);
+    border-radius: 10px;
+    padding: 14px 20px;
+    margin-bottom: 24px;
+    animation: bannerPulse 0.8s ease-in-out infinite alternate;
+  }
+  @keyframes bannerPulse {
+    from { border-color: #ff2244; background: rgba(255,34,68,0.12); }
+    to   { border-color: #ff6688; background: rgba(255,34,68,0.22); }
+  }
+  #alarmBanner.show { display: flex; }
+  .alarm-icon { font-size: 1.6rem; }
+  .alarm-text { font-family: 'Orbitron', monospace; font-size: 1.1rem; font-weight: 700; color: var(--alarm); letter-spacing: 2px; }
+  .alarm-sub  { font-size: 0.8rem; color: #ff8899; margin-top: 2px; }
+
+  /* ── CARDS ── */
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 18px;
+    margin-bottom: 24px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    position: relative;
+    overflow: hidden;
+    box-shadow: var(--card-glow);
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .card:hover { border-color: var(--accent); box-shadow: var(--glow); }
+  .card::before {
+    content: '';
+    position: absolute; top:0; left:0; right:0; height:2px;
+    background: linear-gradient(90deg, transparent, var(--card-accent, var(--accent)), transparent);
+  }
+  .card.temp { --card-accent: #ff6b35; }
+  .card.hum  { --card-accent: #00d4ff; }
+  .card.umbr { --card-accent: #00ff9d; }
+  .card-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 16px; }
+  .card-icon { width: 46px; height: 46px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  .card.temp .card-icon { background: rgba(255,107,53,0.15); }
+  .card.hum  .card-icon { background: rgba(0,212,255,0.1); }
+  .card.umbr .card-icon { background: rgba(0,255,157,0.1); }
+  .card-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 2.5px; color: var(--muted); text-transform: uppercase; }
+  .card-value { font-family: 'Orbitron', monospace; font-size: 2.8rem; font-weight: 900; line-height: 1; margin: 6px 0 4px; color: #fff; }
+  .card.temp .card-value { color: #ff6b35; text-shadow: 0 0 16px rgba(255,107,53,0.5); }
+  .card.hum  .card-value { color: var(--accent); text-shadow: 0 0 16px rgba(0,212,255,0.4); }
+  .card.umbr .card-value { color: var(--accent2); text-shadow: 0 0 16px rgba(0,255,157,0.4); }
+  .card-unit { font-size: 1rem; font-weight: 600; color: var(--muted); margin-left: 4px; }
+  .card-sub  { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+
+  /* ── ESTADO BADGE ── */
+  .estado-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 2px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .estado-badge.seguro { background: rgba(0,255,157,0.12); color: var(--accent2); border: 1px solid rgba(0,255,157,0.3); }
+  .estado-badge.alarma { background: rgba(255,34,68,0.15); color: var(--alarm); border: 1px solid rgba(255,34,68,0.4); animation: badgePulse 0.8s ease infinite alternate; }
+  @keyframes badgePulse { from {opacity:.7;} to {opacity:1;} }
+  .estado-badge.espera { background: rgba(74,106,138,0.15); color: var(--muted); border: 1px solid var(--border); }
+
+  /* ── MAIN GRID ── */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    gap: 18px;
+    margin-bottom: 18px;
+  }
+  @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+
+  /* ── PANEL ── */
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 22px; box-shadow: var(--card-glow); }
+  .panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  .panel-title { font-family: 'Rajdhani', sans-serif; font-size: 0.8rem; font-weight: 700; letter-spacing: 3px; color: var(--muted); text-transform: uppercase; }
+  .panel-badge { font-family: 'Share Tech Mono', monospace; font-size: 0.65rem; padding: 3px 9px; border-radius: 4px; background: rgba(0,212,255,0.08); color: var(--accent); border: 1px solid rgba(0,212,255,0.2); letter-spacing: 1px; }
+
+  /* ── CHART ── */
+  #chartCanvas { width: 100% !important; height: 260px !important; }
+
+  /* ── STATS ── */
+  .stat-list { display: flex; flex-direction: column; gap: 14px; }
+  .stat-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: rgba(0,212,255,0.04); border-radius: 10px; border: 1px solid rgba(0,212,255,0.08); }
+  .stat-key { font-size: 0.75rem; font-weight: 700; letter-spacing: 1.5px; color: var(--muted); text-transform: uppercase; }
+  .stat-val { font-family: 'Orbitron', monospace; font-size: 1.05rem; font-weight: 700; color: #fff; }
+  .stat-val.green  { color: var(--accent2); }
+  .stat-val.orange { color: var(--accent3); }
+  .stat-val.red    { color: var(--alarm); }
+
+  /* ── LOG TERMINAL ── */
+  .log-panel { margin-bottom: 0; }
+  .log-terminal {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.72rem;
+    background: #04090f;
+    border-radius: 10px;
+    padding: 14px 16px;
+    height: 180px;
+    overflow-y: auto;
+    border: 1px solid rgba(0,212,255,0.1);
+    line-height: 1.7;
+    scroll-behavior: smooth;
+  }
+  .log-terminal::-webkit-scrollbar { width: 4px; }
+  .log-terminal::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .log-line      { color: #44cc77; }
+  .log-line.err  { color: #ff5566; }
+  .log-line.info { color: #00aacc; }
+  .log-line.ts   { color: var(--muted); margin-right: 8px; }
+
+  /* ── BOTTOM BAR ── */
+  .bottom-bar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 12px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border);
+  }
+  .count-label { font-family: 'Share Tech Mono', monospace; font-size: 0.75rem; color: var(--muted); letter-spacing: 1px; }
+  .count-label span { color: var(--accent); font-weight: 700; }
+
+  /* ── SCAN LINE ── */
+  .scan-line {
+    position: fixed; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, rgba(0,212,255,0.4), transparent);
+    animation: scanAnim 4s linear infinite;
+    pointer-events: none; z-index: 999;
+  }
+  @keyframes scanAnim { from { top: -2px; } to { top: 100vh; } }
+</style>
+</head>
+<body>
+<div class="scan-line"></div>
+<div class="container">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🌡️</div>
+      <div class="logo-text">
+        <h1>THERMOSENSE</h1>
+        <p>MONITOR DE TEMPERATURA · PIC16F877A · REAL-TIME</p>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="status-dot" id="statusDot"></div>
+      <span class="status-label" id="statusLabel">DESCONECTADO</span>
+      <button class="btn btn-primary" id="btnConectar" onclick="conectar()">⚡ Conectar</button>
+      <button class="btn btn-danger" id="btnDesconectar" onclick="desconectar()" style="display:none">⏹ Desconectar</button>
+    </div>
+  </header>
+
+  <!-- ALARM BANNER -->
+  <div id="alarmBanner">
+    <span class="alarm-icon">🚨</span>
+    <div>
+      <div class="alarm-text">⚠ ALARMA ACTIVA ⚠</div>
+      <div class="alarm-sub">Temperatura fuera de rango seguro</div>
+    </div>
+  </div>
+
+  <!-- CARDS -->
+  <div class="cards-grid">
+    <div class="card temp">
+      <div class="card-header">
+        <div>
+          <div class="card-label">Temperatura</div>
+          <div class="card-value" id="valTemp">--<span class="card-unit">°C</span></div>
+          <div class="card-sub">Sensor DS18B20 · Módulo PIC</div>
+        </div>
+        <div class="card-icon">🌡️</div>
+      </div>
+    </div>
+    <div class="card hum">
+      <div class="card-header">
+        <div>
+          <div class="card-label">Humedad</div>
+          <div class="card-value" id="valHum">--<span class="card-unit">%</span></div>
+          <div class="card-sub">Sensor DHT11 · Ambiente</div>
+        </div>
+        <div class="card-icon">💧</div>
+      </div>
+    </div>
+    <div class="card umbr">
+      <div class="card-header">
+        <div>
+          <div class="card-label">Umbral</div>
+          <div class="card-value" id="valUmbral">--<span class="card-unit">°C</span></div>
+          <div class="card-sub">Límite configurado en PIC</div>
+        </div>
+        <div class="card-icon">🎯</div>
+      </div>
+      <div id="estadoBadge" class="estado-badge espera">⬤ ESPERANDO</div>
+    </div>
+  </div>
+
+  <!-- MAIN GRID -->
+  <div class="main-grid">
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">📈 Evolución Temperatura</span>
+        <span class="panel-badge">EN VIVO</span>
+      </div>
+      <canvas id="chartCanvas"></canvas>
+    </div>
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">📊 Estadísticas</span>
+        <span class="panel-badge">SESIÓN</span>
+      </div>
+      <div class="stat-list">
+        <div class="stat-row"><span class="stat-key">Temp Máx</span><span class="stat-val orange" id="statMax">--</span></div>
+        <div class="stat-row"><span class="stat-key">Temp Mín</span><span class="stat-val green"  id="statMin">--</span></div>
+        <div class="stat-row"><span class="stat-key">Promedio</span><span class="stat-val"        id="statProm">--</span></div>
+        <div class="stat-row"><span class="stat-key">Lecturas</span><span class="stat-val"        id="statTotal">0</span></div>
+        <div class="stat-row"><span class="stat-key">Alarmas</span><span class="stat-val red"     id="statAlarmas">0</span></div>
+        <div class="stat-row"><span class="stat-key">Uptime</span><span class="stat-val green"    id="statUptime">00:00:00</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOG TERMINAL -->
+  <div class="panel log-panel">
+    <div class="panel-header">
+      <span class="panel-title">🖥️ Log Serial Raw</span>
+      <button class="btn btn-success" style="padding:5px 12px;font-size:0.75rem;" onclick="limpiarLog()">LIMPIAR</button>
+    </div>
+    <div class="log-terminal" id="logTerminal">
+      <span class="log-line info">[SISTEMA] ThermoSense iniciado. Esperando conexión...</span><br>
+    </div>
+  </div>
+
+  <!-- BOTTOM BAR -->
+  <div class="bottom-bar">
+    <div class="count-label">Datos capturados: <span id="lblCount">0</span> lecturas</div>
+    <button class="btn btn-success" id="btnExcel" onclick="descargarCSV()" disabled>⬇ Descargar Reporte CSV</button>
+  </div>
+
+</div>
+
+<script>
+// ─── ESTADO GLOBAL ───────────────────────────────────────────────────────────
+let port, reader;
+let buffer = '';
+let datos  = [];
+let temps  = [];
+let labels = [];
+let alarmaCount  = 0;
+let startTime    = null;
+let uptimeInterval = null;
+
+const MAX_CHART_POINTS = 60;
+
+// ─── CHART ───────────────────────────────────────────────────────────────────
+const ctx = document.getElementById('chartCanvas').getContext('2d');
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [{
+      label: 'Temperatura °C',
+      data: [],
+      borderColor: '#ff6b35',
+      backgroundColor: 'rgba(255,107,53,0.06)',
+      borderWidth: 2.5,
+      pointRadius: 3,
+      pointBackgroundColor: '#ff6b35',
+      pointBorderColor: '#ff6b35',
+      tension: 0.4,
+      fill: true,
+    }]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: { duration: 300 },
+    scales: {
+      x: {
+        ticks: { color: '#4a6a8a', font: { family: 'Share Tech Mono', size: 10 }, maxTicksLimit: 8, maxRotation: 0 },
+        grid:  { color: 'rgba(26,48,80,0.6)' }
+      },
+      y: {
+        ticks: { color: '#4a6a8a', font: { family: 'Share Tech Mono', size: 10 } },
+        grid:  { color: 'rgba(26,48,80,0.6)' },
+        title: { display: true, text: '°C', color: '#4a6a8a', font: { family: 'Rajdhani', size: 12 } }
+      }
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#0d1826', borderColor: '#1a3050', borderWidth: 1,
+        titleColor: '#00d4ff', bodyColor: '#c8e0f4',
+        titleFont: { family: 'Orbitron', size: 11 },
+        bodyFont:  { family: 'Share Tech Mono', size: 11 },
+        callbacks: { label: c => ` ${c.raw} °C` }
+      }
+    }
+  }
+});
+
+// ─── CONEXIÓN SERIAL ─────────────────────────────────────────────────────────
+async function conectar() {
+  if (!('serial' in navigator)) {
+    logMsg('❌ Web Serial API no soportada. Usa Chrome o Edge.', 'err');
+    alert('⚠️ Tu navegador no soporta Web Serial API.\nUsa Google Chrome o Microsoft Edge.');
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 9600, dataBits: 8, stopBits: 1, parity: 'none' });
+    logMsg('✅ Puerto abierto. Escuchando datos del PIC16F877A...', 'info');
+    setConectado(true);
+    startTime = Date.now();
+    uptimeInterval = setInterval(actualizarUptime, 1000);
+    leerSerial();
+  } catch (e) {
+    logMsg('⚠ No se pudo conectar: ' + e.message, 'err');
+  }
+}
+
+async function desconectar() {
+  try {
+    if (reader) { await reader.cancel(); reader = null; }
+    if (port)   { await port.close();   port   = null; }
+    logMsg('🔌 Puerto cerrado.', 'info');
+  } catch (e) { logMsg('Error al cerrar: ' + e.message, 'err'); }
+  setConectado(false);
+  clearInterval(uptimeInterval);
+}
+
+// ─── LECTURA SERIAL (sin retraso) ────────────────────────────────────────────
+async function leerSerial() {
+  const decoder = new TextDecoderStream();
+  port.readable.pipeTo(decoder.writable);
+  reader = decoder.readable.getReader();
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += value;
+      const lines = buffer.split('\n');
+      // Mantener fragmento incompleto para el siguiente ciclo
+      buffer = lines.pop();
+
+      // ── PRIORIDAD: solo la línea MÁS RECIENTE actualiza la UI ──
+      const lineasValidas = lines.map(l => l.trim()).filter(l => l.length > 0);
+      if (lineasValidas.length === 0) continue;
+
+      // Loguear TODAS en el terminal (trazabilidad completa)
+      lineasValidas.forEach(l => logMsg(l));
+
+      // UI solo con la última — evita "rebobinar" a estados anteriores
+      procesarLinea(lineasValidas[lineasValidas.length - 1], true);
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') logMsg('Error de lectura: ' + e.message, 'err');
+  }
+}
+
+// ─── PARSEO DE DATOS ─────────────────────────────────────────────────────────
+// Formato: T:25.4 H:45.0% U:30.0 SEGURO | ALARMA
+function procesarLinea(raw, yaLogueada = false) {
+  if (!yaLogueada) logMsg(raw);
+
+  // ══ 1. ESTADO/ALARMA — primero, antes que cualquier otra cosa ══
+  const isAlarm = raw.includes('ALARMA');
+  const isSafe  = raw.includes('SEGURO');
+  setAlarma(isAlarm);
+  const badge = document.getElementById('estadoBadge');
+  badge.className   = `estado-badge ${isAlarm ? 'alarma' : 'seguro'}`;
+  badge.textContent = isAlarm ? '🔴 ALARMA' : '🟢 SEGURO';
+  // ══════════════════════════════════════════════════════════════
+
+  // 2. Parseo numérico
+  const rTemp   = raw.match(/T:([\d.]+)/);
+  const rHum    = raw.match(/H:([\d.]+)/);
+  const rUmbral = raw.match(/U:([\d.]+)/);
+  if (!rTemp) return;
+
+  const temp   = parseFloat(rTemp[1]);
+  const hum    = rHum    ? parseFloat(rHum[1])    : null;
+  const umbral = rUmbral ? parseFloat(rUmbral[1]) : null;
+  const estado = isAlarm ? 'ALARMA' : (isSafe ? 'SEGURO' : 'DESCONOCIDO');
+
+  const ahora     = new Date();
+  const fecha     = ahora.toLocaleDateString('es-MX');
+  const hora      = ahora.toLocaleTimeString('es-MX');
+  const horaCorta = ahora.toLocaleTimeString('es-MX', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+
+  // 3. Guardar
+  datos.push({ fecha, hora, temp, hum: hum ?? '--', umbral: umbral ?? '--', estado });
+  if (isAlarm) alarmaCount++;
+
+  // 4. Tarjetas
+  document.getElementById('valTemp').innerHTML   = `${temp}<span class="card-unit">°C</span>`;
+  document.getElementById('valHum').innerHTML    = hum    != null ? `${hum}<span class="card-unit">%</span>`    : `--<span class="card-unit">%</span>`;
+  document.getElementById('valUmbral').innerHTML = umbral != null ? `${umbral}<span class="card-unit">°C</span>` : `--<span class="card-unit">°C</span>`;
+
+  // 5. Chart
+  if (labels.length >= MAX_CHART_POINTS) { labels.shift(); temps.shift(); }
+  labels.push(horaCorta);
+  temps.push(temp);
+  chart.data.labels            = labels;
+  chart.data.datasets[0].data  = temps;
+  chart.update('none');
+
+  // 6. Estadísticas
+  const allTemps = datos.map(d => parseFloat(d.temp));
+  document.getElementById('statMax').textContent     = Math.max(...allTemps).toFixed(1) + ' °C';
+  document.getElementById('statMin').textContent     = Math.min(...allTemps).toFixed(1) + ' °C';
+  document.getElementById('statProm').textContent    = (allTemps.reduce((a,b)=>a+b,0)/allTemps.length).toFixed(1) + ' °C';
+  document.getElementById('statTotal').textContent   = datos.length;
+  document.getElementById('statAlarmas').textContent = alarmaCount;
+  document.getElementById('lblCount').textContent    = datos.length;
+  document.getElementById('btnExcel').disabled = false;
+}
+
+// ─── ALARMA VISUAL (instantánea) ─────────────────────────────────────────────
+function setAlarma(activa) {
+  document.body.classList.toggle('alarma', activa);
+  document.getElementById('alarmBanner').classList.toggle('show', activa);
+}
+
+// ─── LOG TERMINAL ────────────────────────────────────────────────────────────
+function logMsg(txt, tipo = '') {
+  const terminal = document.getElementById('logTerminal');
+  const ts   = new Date().toLocaleTimeString('es-MX');
+  const line = document.createElement('div');
+  line.innerHTML = `<span class="log-line ts">[${ts}]</span><span class="log-line ${tipo}">${escHtml(txt)}</span>`;
+  terminal.appendChild(line);
+  terminal.scrollTop = terminal.scrollHeight;
+  while (terminal.childNodes.length > 200) terminal.removeChild(terminal.firstChild);
+}
+
+function limpiarLog() {
+  document.getElementById('logTerminal').innerHTML =
+    '<span class="log-line info">[SISTEMA] Log limpiado.</span><br>';
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ─── ESTADO UI ───────────────────────────────────────────────────────────────
+function setConectado(c) {
+  document.getElementById('statusDot').className      = 'status-dot'   + (c ? ' connected' : '');
+  document.getElementById('statusLabel').className    = 'status-label' + (c ? ' connected' : '');
+  document.getElementById('statusLabel').textContent  = c ? 'CONECTADO' : 'DESCONECTADO';
+  document.getElementById('btnConectar').style.display    = c ? 'none' : '';
+  document.getElementById('btnDesconectar').style.display = c ? ''     : 'none';
+}
+
+// ─── UPTIME ──────────────────────────────────────────────────────────────────
+function actualizarUptime() {
+  if (!startTime) return;
+  const s   = Math.floor((Date.now() - startTime) / 1000);
+  const h   = String(Math.floor(s / 3600)).padStart(2,'0');
+  const m   = String(Math.floor((s % 3600) / 60)).padStart(2,'0');
+  const seg = String(s % 60).padStart(2,'0');
+  document.getElementById('statUptime').textContent = `${h}:${m}:${seg}`;
+}
+
+// ─── DESCARGA CSV ────────────────────────────────────────────────────────────
+function descargarCSV() {
+  if (!datos.length) { alert('No hay datos para exportar.'); return; }
+  const header = 'Fecha,Hora,Temperatura (°C),Humedad (%),Umbral (°C),Estado\n';
+  const rows   = datos.map(d =>
+    `"${d.fecha}","${d.hora}","${d.temp}","${d.hum}","${d.umbral}","${d.estado}"`
+  ).join('\n');
+  const csv  = '\uFEFF' + header + rows;
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url;
+  a.download = `thermosense_reporte_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  logMsg('📥 Reporte CSV descargado con ' + datos.length + ' lecturas.', 'info');
+}
+</script>
+</body>
+</html>
